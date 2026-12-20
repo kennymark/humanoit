@@ -119,6 +119,18 @@ See the [editor guide](docs/editor.md) for shortcuts, cloth previews, texture ma
 - **Host the editor or connect an assistant** using the [browser and MCP guide](docs/browser-and-mcp.md). The [Companion guide](docs/companion.md) covers native tools and hardware support.
 - **Report a bug or send a change** using the [contribution guide](CONTRIBUTING.md). Please [report security issues privately](SECURITY.md).
 
+## This fork
+
+This repository is a maintained fork of [azakhary/humanoit](https://github.com/azakhary/humanoit), based on Humanoit 1.2.0. The editor, Companion and MCP tools are upstream's; the changes below are local additions kept on top of upstream `main` (see `git log origin/main..main`). Everything else — installation, workflows, formats and terms — is upstream's, as documented above.
+
+### What's different: MCP pairing and setup
+
+- **One pairing for every assistant.** Upstream stores a pairing record per MCP client (server path + editor origin + client name, selected with a `--profile` argument), so switching tools means pairing again. This fork keeps a single shared record per editor instead: loopback origins are canonicalised together, the client name and server path are no longer part of the record, and a previously saved per-client record is adopted automatically on first use. Pair once on a computer and every assistant reconnects on its own. (Files: `mcp/paired-editor.mjs`, `mcp/server.mjs`, `src/automation/session.js`.)
+- **No-argument MCP server.** `node mcp/server.mjs` needs no origin argument: the bridge accepts the editor on any known loopback port (plus `HUMANOIT_EDITOR_ORIGIN` and `companion/origin.json` when set). A legacy `--profile=<uuid>` argument is accepted and ignored. (`mcp/bridge.mjs`, `mcp/server.mjs`.)
+- **Web auto-pairing through Companion.** Enabling MCP in the browser editor asks Companion for this computer's shared key (`GET /v1/mcp/pairing-key`) and pairs automatically — no code to copy. The one-time-code flow remains as fallback for older Companions and standalone dev builds. (`companion/server.mjs`, `companion/main.mjs`, `src/automation/session.js`, `src/platform/web/companion.js`.)
+- **One-click client install.** The MCP settings page (and `npm run mcp:install`) registers the Humanoit server with every assistant found on the machine — Claude Code, Claude Desktop, Cursor, Windsurf, VS Code / Insiders and Codex — via `POST /v1/mcp/install-clients`. Only the `humanoit` entry is written; other servers' entries are preserved. (`mcp/install-clients.mjs`, `companion/server.mjs`, `src/app/settings/mcp.js`.)
+- **Tests.** `tests/platform/mcp-clients.test.mjs` covers client install merging; the companion and wizard bridge suites cover shared credentials and reconnect. Note the full suite also needs local character packages (`~/Humanoit/PrivateAssets/Packages`), which are not in this repo.
+
 ## License and credits
 
 Created and maintained by [Avetis Zakharyan](AUTHORS). Humanoit’s original code, documentation and three Soft Porcelain v1 texture maps use the [MIT License](LICENSE). Keep the copyright and permission notices in copies or substantial portions of the software or maps. A visible credit such as “Based on Humanoit by Avetis Zakharyan” is welcome and optional.
