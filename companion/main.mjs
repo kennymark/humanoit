@@ -6,6 +6,8 @@ import {readFileSync} from 'node:fs'
 import {resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {createCompanion} from './server.mjs'
+import {installClients} from '../mcp/install-clients.mjs'
+import {pairedEditor} from '../mcp/paired-editor.mjs'
 import {nativeCapabilities} from './native.mjs'
 import {libraryProtocol} from '../services/content-catalog.mjs'
 import {packageRoutes} from '../services/package-catalog.mjs'
@@ -58,7 +60,13 @@ export async function capabilities(key){
 export function companionServer({origins:allowed=origins(),port=5868,grants,updates}={}){
   const handlers=[]
   const grantFile=humanoitPaths().connections
-  const server=createCompanion({origins:allowed,port,capabilities,services,grantFile,grants,updates})
+  const mcpClients=()=>installClients({entry:{command:process.execPath,
+    args:[fileURLToPath(new URL('../mcp/server.mjs',import.meta.url))]}})
+  const mcpPairingKey=(origin,requested)=>{
+    const port=mcpPorts.includes(Number(requested))?Number(requested):mcpPorts[0]
+    return pairedEditor(origin).ensure(port)
+  }
+  const server=createCompanion({origins:allowed,port,capabilities,services,grantFile,grants,updates,mcpClients,mcpPairingKey})
   // Adapt only the mount-prefix convention used by our local middleware.
   // The companion validates the exact route and origin before dispatch.
   const middlewares={use(prefix,handler){

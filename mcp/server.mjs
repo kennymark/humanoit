@@ -6,16 +6,18 @@ import {hairBrief} from '../src/automation/hair-guidance.js'
 import {createBridge} from './bridge.mjs'
 import {pairedEditor} from './paired-editor.mjs'
 
-const bridge=createBridge(process.argv[2])
+// The editor origin is optional: with no argument the bridge accepts any
+// known loopback editor origin and the pairing is shared by all clients.
+// A legacy --profile=<uuid> argument is accepted and ignored.
+const originArg=process.argv.slice(2).find(arg=>!arg.startsWith('--'))
+const bridge=createBridge(originArg)
 const guide=await readFile(new URL('./SKILL.md',import.meta.url),'utf8')
 const {version}=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'))
 const server=new McpServer({name:'humanoit',version},{instructions:guide})
-// A copied profile identifies this editor's configuration across restarts.
-// Existing hosts configured with only an origin retain their own client name.
+// One saved pairing per editor, shared across MCP clients: whichever
+// assistant launches this server first restores the same local record.
 server.server.oninitialized=()=>{
-  const profile=process.argv[3]
-  const client=profile&&/^--profile=[0-9a-f-]{36}$/.test(profile)?profile:server.server.getClientVersion()?.name
-  if(client)bridge.restore(pairedEditor(process.argv[2],client))?.catch(()=>{})
+  bridge.restore(pairedEditor(originArg))?.catch(()=>{})
 }
 server.registerPrompt('hair',{description:'Fit an editable hairstyle from approved views'},()=>({
   messages:[{role:'user',content:{type:'text',text:hairBrief}}]

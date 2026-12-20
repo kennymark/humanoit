@@ -32,7 +32,8 @@
     "test:export": "node scripts/qa/exports.mjs",
     "test:web": "node scripts/qa/web.mjs",
     "test:workspace": "node scripts/qa/workspace.mjs",
-    "setup:cloth": "sh scripts/cloth-bake/setup.sh"
+    "setup:cloth": "sh scripts/cloth-bake/setup.sh",
+    "mcp:install": "node mcp/install-clients.mjs"
   },
   "dependencies": {
     "@fontsource-variable/geist": "5.3.1",

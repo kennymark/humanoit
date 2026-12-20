@@ -113,7 +113,7 @@ try{
   await page.getByText('Local connection · Port '+port,{exact:true}).waitFor({timeout:5000})
   await click('Copy pairing and wizard instructions')
   let {code,args,wizardId}=await credentials()
-  assert.ok(code&&args[0]===resolve('mcp/server.mjs')&&args[1]===origin&&args[2].startsWith('--profile='))
+  assert.ok(code&&args[0]===resolve('mcp/server.mjs')&&args[1]===origin&&args.length===2)
   await page.reload()
   await settings()
   await check([true,true,true])
@@ -140,8 +140,8 @@ try{
   await page.getByText('Reconnecting…',{exact:true}).waitFor({timeout:10000})
   await click('Copy LLM instructions')
   await page.waitForFunction(()=>!!window.copied)
-  assert.equal(await page.evaluate(profile=>window.copied.includes(profile)&&!window.copied.includes('with code ')&&
-    window.copied.includes('Renew pairing and copy')&&!window.copied.includes('Do not request a new code'),args[2]),true)
+  assert.equal(await page.evaluate(()=>window.copied.includes('every assistant')&&!window.copied.includes('with code ')&&!window.copied.includes('--profile=')&&
+    window.copied.includes('Renew pairing and copy')&&!window.copied.includes('Do not request a new code')),true)
   await openClient(args,'different-client-name')
   status=await inspect()
   assert.ok(status.files&&status.capture&&status.access==='control')
@@ -155,18 +155,18 @@ try{
   await openClient(args)
   const missing=await client.callTool({name:'humanoit_inspect',arguments:{}})
   assert.ok(missing.isError)
-  assert.match(missing.content[0].text,/No saved MCP pairing.*Renew pairing and copy/)
+  assert.match(missing.content[0].text,/No saved MCP pairing yet/)
   await client.close()
   await useOlderBrowserRecord()
   await settings()
-  await page.getByText(/This older connection needs the original assistant/).waitFor()
+  await page.getByText(/reconnects on its own/).waitFor()
   await click('Copy reconnect instructions')
   await page.waitForFunction(()=>window.copied?.includes('Renew pairing and copy'))
-  assert.ok(await page.evaluate(()=>window.copied.includes('original client name')&&
+  assert.ok(await page.evaluate(()=>window.copied.includes('every assistant')&&
     !window.copied.includes('--profile=')&&!window.copied.includes('with code ')))
   await click('Renew pairing and copy')
   const renewed=await credentials()
-  assert.ok(renewed.code&&renewed.code!==code&&renewed.args[2]!==args[2])
+  assert.ok(renewed.code&&renewed.code!==code)
   assert.equal(renewed.wizardId,wizardId)
   args=renewed.args
   await check([true,true,true])

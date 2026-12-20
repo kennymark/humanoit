@@ -1,5 +1,5 @@
 import {web} from '../../platform/host.js'
-import {currentCompanion,ensureCompanion} from '../../platform/companion.js'
+import {currentCompanion,ensureCompanion,localFetch} from '../../platform/companion.js'
 import {attr,button,div,h,icon,info,span,toggle} from '../ui.js'
 
 const skillURL='https://github.com/azakhary/humanoit/blob/dev/mcp/SKILL.md'
@@ -126,11 +126,30 @@ export function mcpPage(session,handoff){
     renew,replace)
   const savedHint=attr(info(''),{'aria-live':'polite'})
   saved.append(savedHint)
+  const installHint=attr(info(''),{'aria-live':'polite'})
+  const installClients=button('Install for my editors & agents',async()=>{
+    installHint.textContent='Installing…'
+    try{
+      const response=await localFetch('mcp','/v1/mcp/install-clients',{method:'POST'})
+      if(!response.ok)throw Error()
+      const {clients}=await response.json()
+      const done=clients.filter(client=>client.status==='installed'||client.status==='current')
+      installHint.textContent=done.length?
+        'Ready in: '+done.map(client=>client.name).join(', ')+'. Open any of them and Humanoit connects on its own.':
+        'No editors or agents found on this computer yet.'
+    }catch{
+      installHint.textContent=web?'Connect Companion and enable MCP, then try again.':
+        'Run node mcp/install-clients.mjs in a terminal for this checkout, once.'
+    }
+  },'Download','secondary')
+  const installRow=div('mcp-pair',h('h3','','One-time setup for every assistant'),
+    info('Registers the local MCP server with the editors and agents installed on this computer (Claude Code, Cursor, Codex, VS Code, Claude Desktop, Muse). After this one setup, switch assistants freely — no instructions to copy.'),
+    installClients,installHint)
   const content=div('mcp-page',
     div('setting-row',div('',connection,status,info('MCP and these permissions are saved automatically on this browser.')),action),
-    pair,saved,skillRow(),
+    pair,saved,installRow,skillRow(),
     control.row,capture.row,files.row,
-    info('Open the same project and start the same local assistant to reconnect automatically. Disable MCP to revoke access. Close Settings to allow edits.'))
+    info('Open the same project and start any local assistant to reconnect automatically. Disable MCP to revoke access. Close Settings to allow edits.'))
   function refresh(){
     connection.textContent='Local connection'+(session.enabled?' · Port '+session.port:'')
     status.textContent=session.status
@@ -142,9 +161,9 @@ export function mcpPage(session,handoff){
     action.lastElementChild.textContent=session.enabled?'Disable MCP':'Enable MCP'
     saved.hidden=!session.enabled||!session.linked
     savedTitle.textContent=session.paired?'Connected assistant':'Reconnect your assistant'
-    savedDetails.textContent=session.paired?'Use the same configuration after a restart.':
-      (session.legacyPairing?'This older connection needs the original assistant. ':'Start the assistant with the same configuration. ')+
-      'If it reports no saved pairing, renew once. This replaces the old link and keeps your permissions'+(handoff?' and wizard progress.':'.')
+    savedDetails.textContent=session.paired?'Any assistant with this configuration reconnects automatically after a restart.':
+      'Start any assistant with this configuration; it reconnects on its own. '+
+      'If it reports no saved pairing yet, renew once. This replaces the old link and keeps your permissions'+(handoff?' and wizard progress.':'.')
     renew.hidden=session.paired
     replace.hidden=!session.paired
     if(saved.hidden)savedHint.textContent=''
