@@ -25,7 +25,8 @@ const routes={
   wizard:['/api/humanoit/wizard/generate','/api/humanoit/wizard/scan','/api/humanoit/wizard/poll'],
   keys:['/api/humanoit/keys'],lips:['/api/forma-lips/status','/api/forma-lips/height'],
   hair:['/api/forma-hair/status','/api/forma-hair/concept','/api/forma-hair/shape','/api/forma-hair/poll',
-    '/api/forma-hair/safe-start','/api/forma-hair/safe-poll','/api/forma-hair/safe-setup']
+    '/api/forma-hair/safe-start','/api/forma-hair/safe-poll','/api/forma-hair/safe-setup'],
+  mcp:['/v1/mcp/install-clients','/v1/mcp/pairing-key']
 }
 const storageKey=key=>'humanoit.last-backend.'+key
 function lastBackend(key){
@@ -331,7 +332,7 @@ export function createConnection(){
   async function request(key,url,options={}){
     let path=url.replace(/^\.\//,'/')
     if(path==='/api/clothing/nedo/metal')path='/api/clothing/nedo/garment'
-    const supported=key==='packages'?supportsPackageRoute(path,services.packages):routes[key]?.includes(path)
+    const supported=key==='packages'?supportsPackageRoute(path,services.packages):routes[key]?.includes(path.split('?')[0])
     if(!supported||!enabled(key))throw Error('Unavailable companion request.')
     const current=grant
     const signal=options.signal?AbortSignal.any([options.signal,session.signal]):session.signal

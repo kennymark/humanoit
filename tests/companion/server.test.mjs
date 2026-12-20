@@ -13,9 +13,9 @@ const editor='https://example.test',preview='http://127.0.0.1:5850'
 const nonce=randomUUID()
 const connect='/connect?origin='+encodeURIComponent(editor)+'&nonce='+nonce
 
-async function fixture(t,services=(_,res)=>res.end('ok'),grantFile){
+async function fixture(t,services=(_,res)=>res.end('ok'),grantFile,extra={}){
   let probes=0
-  const server=createCompanion({origins:[editor,preview],port:0,services,grantFile,
+  const server=createCompanion({origins:[editor,preview],port:0,services,grantFile,...extra,
     capabilities:async key=>{probes++;return {[key||'cloth']:true}}})
   server.listen(0,'127.0.0.1')
   await once(server,'listening')
@@ -44,6 +44,20 @@ async function fixture(t,services=(_,res)=>res.end('ok'),grantFile){
   }
   return {local,send,challenge,approve,pair,close:()=>new Promise(resolve=>server.close(resolve)),probes:()=>probes}
 }
+
+test('the pairing-key route returns one stable local key to the paired editor only',async t=>{
+  const seen=[]
+  const {send,pair}=await fixture(t,undefined,undefined,{mcpPairingKey:(origin,port)=>{
+    seen.push([origin,port])
+    return {key:'a'.repeat(64),port:5867}
+  }})
+  assert.equal((await send('/v1/mcp/pairing-key?port=5867')).status,401)
+  const auth=await pair()
+  const res=await send('/v1/mcp/pairing-key?port=5867',auth)
+  assert.equal(res.status,200)
+  assert.deepEqual(await res.json(),{key:'a'.repeat(64),port:5867})
+  assert.deepEqual(seen,[[editor,'5867']])
+})
 
 test('requires explicit safe origins, exact host and exact Origin',async t=>{
   for(const origin of ['*','null','https://*.example.test','http://example.test',editor+'/',editor+'/path','https://user@example.test'])

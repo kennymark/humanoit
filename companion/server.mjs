@@ -7,6 +7,8 @@ const routes=new Map([
   ...packageRoutes,
   ['/v1/status',['GET']],
   ['/v1/update',['POST']],
+  ['/v1/mcp/install-clients',['POST']],
+  ['/v1/mcp/pairing-key',['GET']],
   ['/v1/disconnect',['POST']],
   ['/v1/session',['POST']],
   ['/api/clothing/bake',['POST']],
@@ -71,7 +73,7 @@ function dispatch(services,req,res,host){
   return services(req,res)
 }
 
-export function createCompanion({origins,capabilities,services,port=5868,grantFile,grants:shared,updates}){
+export function createCompanion({origins,capabilities,services,port=5868,grantFile,grants:shared,updates,mcpClients,mcpPairingKey}){
   const allowed=new Set(origins.map(editorOrigin))
   const grants=shared??pairing(grantFile)
   let updating=false,lastAttempt=0
@@ -106,7 +108,7 @@ export function createCompanion({origins,capabilities,services,port=5868,grantFi
     }
     const feature=selectedStatus.exec(url)?.[1]
     const status=!!feature||url==='/v1/status'
-    const methods=routes.get(status?'/v1/status':url)
+    const methods=routes.get(status?'/v1/status':url.startsWith('/v1/mcp/pairing-key')?'/v1/mcp/pairing-key':url)
     if(!methods)return json(res,404,{error:'Unknown companion route.'})
     if(!allowed.has(origin))return denied()
     res.setHeader('Vary','Origin, Access-Control-Request-Method, Access-Control-Request-Headers, Access-Control-Request-Private-Network')
@@ -154,6 +156,17 @@ export function createCompanion({origins,capabilities,services,port=5868,grantFi
         activate()
         return json(res,200,{release:expected.slice(0,16)})
       }finally{updating=false}
+    }
+    if(url.startsWith('/v1/mcp/pairing-key')){
+      if(!mcpPairingKey)return denied()
+      const requested=new URLSearchParams(url.split('?')[1]||'').get('port')
+      const record=mcpPairingKey(origin,requested)
+      return record?json(res,200,record):denied()
+    }
+    if(url==='/v1/mcp/install-clients'){
+      if(!mcpClients)return denied()
+      const clients=await mcpClients()
+      return json(res,200,{clients})
     }
     if(active>=8)return json(res,429,{error:'Companion busy. Try again shortly.'})
     active++

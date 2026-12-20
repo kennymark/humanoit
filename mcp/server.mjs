@@ -15,18 +15,21 @@ const catalog=discovery(()=>{
   server.sendToolListChanged().catch(()=>{})
   server.sendResourceListChanged().catch(()=>{})
 })
-const bridge=createBridge(process.argv[2],undefined,catalog)
+// The editor origin is optional: with no argument the bridge accepts any
+// known loopback editor origin and the pairing is shared by all clients.
+// A legacy --profile=<uuid> argument is accepted and ignored.
+const originArg=process.argv.slice(2).find(arg=>!arg.startsWith('--'))
+const bridge=createBridge(originArg,undefined,catalog)
 const guide=await readFile(new URL('./SKILL.md',import.meta.url),'utf8')
 const {version}=JSON.parse(await readFile(new URL('../package.json',import.meta.url),'utf8'))
 const server=new Server({name:'humanoit',version},{instructions:guide,capabilities:{
   tools:{listChanged:true},resources:{listChanged:true},prompts:{}
 }})
-// A copied profile identifies this editor's configuration across restarts.
-// Existing hosts configured with only an origin retain their own client name.
+// One saved pairing per editor, shared across MCP clients (see
+// paired-editor.mjs): whichever assistant launches this server first
+// restores the same local record.
 server.oninitialized=()=>{
-  const profile=process.argv[3]
-  const client=profile&&/^--profile=[0-9a-f-]{36}$/.test(profile)?profile:server.getClientVersion()?.name
-  if(client)bridge.restore(pairedEditor(process.argv[2],client))?.catch(()=>{})
+  bridge.restore(pairedEditor(originArg))?.catch(()=>{})
 }
 // The bundled guides and schemas support offline discovery before pairing.
 // Once connected, prefer the authenticated tab's current read-only catalog.

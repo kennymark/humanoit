@@ -3,7 +3,7 @@ import {commands,editorSuspend,endpoint,maxInput,maxOutput,permission,port,proof
 import {clearPendingFit,CommandError,runEditorCommand} from './editor.js'
 import {forgetKey,preference,preferences,remember,rememberKey,restoreKey} from './session-store.js'
 import {web} from '../platform/host.js'
-import {currentCompanion,ensureCompanion} from '../platform/companion.js'
+import {currentCompanion,ensureCompanion,localFetch} from '../platform/companion.js'
 
 const duration=5*60_000
 const devServer=typeof __HUMANOIT_DEV_MCP__==='undefined'?null:__HUMANOIT_DEV_MCP__
@@ -149,7 +149,7 @@ export function editorSession(ctx){
     if(active!==session)return
     session.retrying=true
     update(!session.key?'Bridge unreachable · Retrying every 2.5 seconds':
-      session.profile?'Waiting for assistant · Reconnecting automatically':'Waiting for the original assistant · Renew if its pairing is missing')
+      'Waiting for assistant · Reconnecting automatically')
     clearTimeout(session.retry)
     session.retry=setTimeout(()=>connect(session),2500)
   }
@@ -272,7 +272,8 @@ export function editorSession(ctx){
       link,port,launcher,folder:ctx.files.folderId,access:control?'control':'inspect',files:control&&files,capture:control&&capture,
       wizard:jobs?.wizard??new AbortController(),scans:jobs?.scans??new AbortController(),origin:ctx.origin,
       key:ticket?.until?null:ticket?.key,previous:ticket?.previous,recheck:!!(ticket||jobs),pollRequired:!!(ticket||jobs),
-      profile:ticket?ticket.profile===true:true
+      // Every MCP client shares this editor's pairing; there is no per-client profile.
+      profile:true
     }
     session.remembered=remember(ctx,session,true)
     if(ticket?.until){
@@ -292,13 +293,36 @@ export function editorSession(ctx){
   function own(session){
     return new Promise(resolve=>{session.release=resolve})
   }
+  // No-login pairing on web: Companion creates/returns this computer's
+  // shared MCP key, so the editor, the stdio server and every assistant
+  // agree on it without the user copying anything. Falls back to the
+  // one-time code when Companion has no such endpoint (older builds, dev).
+  async function pairingTicket(port){
+    if(!web)return null
+    try{
+      const response=await localFetch('mcp','/v1/mcp/pairing-key?port='+port,{signal:AbortSignal.timeout(5000)})
+      if(!response.ok)return null
+      const {key,port:recordPort}=await response.json()
+      if(typeof key!=='string'||!/^[0-9a-f]{64}$/.test(key)||!mcpPorts.includes(recordPort))return null
+      return {key:await signingKey(key),port:recordPort}
+    }catch{return null}
+  }
   function enable(control,launcher,{files=false,capture=false}={},jobs){
     if(active)return
     const prev=preferences(ctx)
     if(prev)forgetKey(prev.link)
-    const session=start({link:crypto.randomUUID(),port:mcpPorts.includes(launcher?.port)?launcher.port:port,
-      control,capture,files},launcher,undefined,jobs)
-    navigator.locks?.request('humanoit.mcp.'+session.link,()=>session===active?own(session):undefined)
+    const chosenPort=mcpPorts.includes(launcher?.port)?launcher.port:port
+    const begin=ticket=>{
+      if(active)return
+      const session=start({link:crypto.randomUUID(),port:ticket?.port||chosenPort,
+        control,capture,files},launcher,ticket,jobs)
+      navigator.locks?.request('humanoit.mcp.'+session.link,()=>session===active?own(session):undefined)
+      return session
+    }
+    // Auto-pair through Companion when available; the one-time code flow
+    // remains the fallback for older Companions and standalone dev.
+    if(web&&launcher?.available)pairingTicket(chosenPort).then(ticket=>{if(!active)begin(ticket)}).catch(()=>begin(null))
+    else begin(null)
   }
   async function restore(){
     if(active||closing||restoring)return
@@ -316,14 +340,16 @@ export function editorSession(ctx){
         await ensureCompanion('mcp',{interactive:false})
         launcher=currentCompanion().services.mcp
       }
-      const ticket=await restoreKey(ctx,settings)
+      let ticket=await restoreKey(ctx,settings)
+      if(web&&!ticket&&launcher?.available)ticket=await pairingTicket(settings.port)
       if(web&&!launcher?.available&&!ticket)return update('Connect Companion to resume MCP')
       function resume(lock){
         if(active||closing||origin!==ctx.origin)return
         const latest=preferences(ctx)
         if(!latest?.enabled||latest.link!==settings.link)return
         if(!lock)return update('MCP is active in another editor tab')
-        if(!ticket&&launcher?.available)latest.port=launcher.port
+        if(ticket?.port)latest.port=ticket.port
+        else if(!ticket&&launcher?.available)latest.port=launcher.port
         const session=start(latest,launcher,ticket)
         return own(session)
       }
@@ -367,13 +393,12 @@ export function editorSession(ctx){
     enable(access==='control',chosen,{files,capture},jobs)
   }
   function launchLine(){
-    const {launcher,profile,link}=active
+    const {launcher}=active
     const server=launcher?.command?launcher:devServer
-    const args=profile?['--profile='+link]:[]
     return server?'Use the Humanoit MCP stdio server for this editor with this exact configuration '+
-      JSON.stringify({command:server.command,args:[...server.args,location.origin,...args]}):
+      JSON.stringify({command:server.command,args:[...server.args,location.origin]}):
       'From my trusted Humanoit checkout, use the local MCP stdio server (node mcp/server.mjs '+
-      [location.origin,...args].join(' ')+', resolve the script to its absolute path)'
+      location.origin+', resolve the script to its absolute path)'
   }
   return {
     enable,disable,replacePairing,restore,leaveProject,rememberProject,setPermission,openingProject,changes,
@@ -395,8 +420,7 @@ export function editorSession(ctx){
     async pairingLine(){
       if(!active)return ''
       if(active.key)return launchLine()+
-        '. Use one server with this exact configuration'+(active.profile?', including --profile': ' and the original client name')+
-        '. Call humanoit_inspect and allow automatic reconnection. If the server reports no saved pairing with this configuration, ask me to click “Renew pairing and copy” in AI assistant settings once. Only call humanoit_pair with fresh instructions. Keep the current wizard and never replay a command.'
+        '. This same configuration works in every assistant on this computer; no pairing code is needed. Call humanoit_inspect and allow automatic reconnection. If the server reports no saved pairing yet, ask me to click “Renew pairing and copy” in AI assistant settings once. Only call humanoit_pair with fresh instructions. Keep the current wizard and never replay a command.'
       if(active.pending||active.code&&Date.now()>=active.until)expire(active)
       if(!active.code){
         const session=active

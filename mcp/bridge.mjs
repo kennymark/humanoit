@@ -1,4 +1,5 @@
 import {timingSafeEqual} from 'node:crypto'
+import {readFileSync} from 'node:fs'
 import {WebSocketServer} from 'ws'
 import {commands,endpoint,maxInput,maxOutput,port,hello,proof,reply,sign,state,editorSuspend} from '../src/automation/protocol.js'
 
@@ -9,13 +10,31 @@ export function editorOrigin(value){
   return url.origin
 }
 
+// With no configured origin the bridge accepts the editor on any known
+// loopback origin (plus a configured Companion origin), so clients can
+// launch the server with no arguments at all.
+export function allowedOrigins(origin){
+  if(origin)return [editorOrigin(origin)]
+  const origins=[5850,5848,5872].flatMap(port=>['http://127.0.0.1:'+port,'http://localhost:'+port])
+  for(const extra of [process.env.HUMANOIT_EDITOR_ORIGIN]){
+    try{if(extra)origins.push(editorOrigin(extra))}catch{}
+  }
+  try{
+    const config=JSON.parse(readFileSync(new URL('../companion/origin.json',import.meta.url),'utf8'))
+    origins.push(editorOrigin(config.origin))
+  }catch{}
+  return [...new Set(origins)]
+}
+
 // Closing a process suspends its link. Only an explicit editor disconnect
 // revokes it. A command sent before the connection broke is never replayed.
 export function createBridge(origin,defaultPort=port,discovery){
   // Discovery has a separate correlation ID so it never queues or replays
   // commands during reconnect. Its reply is authenticated like any other.
+  // With no configured origin the bridge accepts any known loopback editor
+  // origin (see allowedOrigins), so clients can launch with no arguments.
+  const allowed=new Set(allowedOrigins(origin))
   let liveTools
-  editorOrigin(origin)
   let listener,peer,pending,pairing,profile,suspended=false,sessionOnly=false,unavailable
   function close(reason='The editor disconnected. Pair again.'){
     const server=listener
@@ -30,9 +49,9 @@ export function createBridge(origin,defaultPort=port,discovery){
   }
   function restore(store){
     profile=store
-    const saved=store.load()
+    const saved=store.load()||store.ensure?.(defaultPort)
     if(saved&&!listener)return pair(saved.key,undefined,saved.port,true)
-    if(!saved)unavailable='No saved MCP pairing for this configuration. Use the exact server path, editor URL and --profile from the editor. If they match and MCP is enabled, choose Renew pairing and copy in AI assistant settings. Use humanoit_pair only with fresh instructions.'
+    if(!saved)unavailable='No saved MCP pairing yet. Enable MCP in the Humanoit editor, then use its one-time pairing code once (humanoit_pair). Every assistant on this computer shares that pairing after it.'
   }
   function pair(code,signal,listenPort=defaultPort,resume=false){
     if(signal?.aborted)return Promise.reject(Error('Pairing cancelled.'))
@@ -42,7 +61,7 @@ export function createBridge(origin,defaultPort=port,discovery){
     return new Promise((resolve,reject)=>{
       const server=listener=new WebSocketServer({
         host:'127.0.0.1',port:listenPort,path:endpoint,maxPayload:maxOutput,perMessageDeflate:false,
-        verifyClient:({req})=>req.headers.origin===origin&&req.headers.host==='127.0.0.1:'+listenPort&&
+        verifyClient:({req})=>allowed.has(req.headers.origin)&&req.headers.host==='127.0.0.1:'+listenPort&&
           req.url===endpoint&&!server.clients.size&&!peer
       })
       suspended=resume
